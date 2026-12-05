@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>عداد التسبيح الصوتي</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: linear-gradient(145deg,#071b19,#102e29,#071b19);
+  color: white;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.container {
+  max-width: 500px;
+  margin: auto;
+  text-align: center;
+}
+
+h1 {
+  color: #5ee6bd;
+  margin-top: 25px;
+}
+
+.subtitle {
+  color: #b9d5ce;
+  margin-bottom: 25px;
+}
+
+.card {
+  background: #173b34;
+  border: 1px solid #32665a;
+  padding: 22px;
+  border-radius: 20px;
+  margin-bottom: 18px;
+}
+
+.total {
+  font-size: 55px;
+  font-weight: bold;
+  color: #65f0c2;
+  margin: 15px;
+}
+
+.status {
+  color: #ffd66b;
+  margin: 15px;
+}
+
+button {
+  border: none;
+  padding: 14px 20px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  margin: 5px;
+}
+
+.start {
+  background: #53dfae;
+  color: #07342a;
+}
+
+.stop {
+  background: #e66b6b;
+  color: white;
+}
+
+.reset {
+  background: #315c51;
+  color: white;
+}
+
+.item {
+  background: #21483f;
+  padding: 14px;
+  border-radius: 12px;
+  margin: 10px 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.number {
+  color: #69edbd;
+  font-weight: bold;
+}
+
+input {
+  width: 100%;
+  padding: 14px;
+  border-radius: 10px;
+  border: none;
+  font-size: 16px;
+  margin: 10px 0;
+  text-align: center;
+}
+
+.add {
+  background: #65c9f0;
+  color: #092b39;
+}
+
+.transcript {
+  color: #c4ded5;
+  font-size: 14px;
+  min-height: 35px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  font-size: 12px;
+  color: #b4cec5;
+  line-height: 1.8;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>📿 عداد التسبيح الصوتي</h1>
+<p class="subtitle">اذكر الله ودع التطبيق يحسب تسبيحاتك</p>
+
+<div class="card">
+  <p>إجمالي التسبيحات</p>
+  <div class="total" id="total">0</div>
+
+  <div class="status" id="status">
+    الميكروفون متوقف
+  </div>
+
+  <button class="start" onclick="startListening()">
+    🎤 ابدأ الاستماع
+  </button>
+
+  <button class="stop" onclick="stopListening()">
+    إيقاف الاستماع
+  </button>
+
+  <button class="reset" onclick="resetAll()">
+    تصفير العداد
+  </button>
+</div>
+
+<div class="card">
+  <h3>📊 التسبيحات المسجلة</h3>
+  <div id="list"></div>
+</div>
+
+<div class="card">
+  <h3>➕ إضافة تسبيحة جديدة</h3>
+
+  <input
+    id="newPhrase"
+    type="text"
+    placeholder="اكتب التسبيحة هنا"
+  >
+
+  <button class="add" onclick="addPhrase()">
+    إضافة التسبيحة
+  </button>
+</div>
+
+<div class="card">
+  <h3>🎙️ ما يسمعه التطبيق</h3>
+  <p class="transcript" id="heard">
+    لم يتم التعرف على أي كلام بعد
+  </p>
+</div>
+
+<p class="note">
+  التطبيق يحسب العبارات الموجودة في قائمة التسبيحات فقط،
+  ولا يحسب الكلام العادي.
+  تأكد من السماح باستخدام الميكروفون.
+</p>
+
+</div>
+
+<script>
+
+const defaultPhrases = [
+  "سبحان الله",
+  "الحمد لله",
+  "الله أكبر",
+  "لا إله إلا الله",
+  "أستغفر الله",
+  "سبحان الله وبحمده",
+  "سبحان الله العظيم",
+  "لا حول ولا قوة إلا بالله",
+  "اللهم صل على محمد",
+  "لا إله إلا أنت سبحانك إني كنت من الظالمين",
+  "حسبي الله ونعم الوكيل",
+  "اللهم اغفر لي"
+];
+
+let phrases = [...defaultPhrases];
+let counts = {};
+let total = 0;
+let recognition = null;
+let listening = false;
+let restarting = false;
+let processed = new Set();
+
+phrases.forEach(p => counts[p] = 0);
+
+function normalize(text) {
+  return text
+    .replace(/[ًٌٍَُِّْـٰ]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/[.,،؛!?؟]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function render() {
+  document.getElementById("total").textContent = total;
+
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+
+  phrases.forEach(phrase => {
+    const div = document.createElement("div");
+    div.className = "item";
+
+    const name = document.createElement("span");
+    name.textContent = phrase;
+
+    const number = document.createElement("span");
+    number.className = "number";
+    number.textContent = counts[phrase] || 0;
+
+    div.appendChild(name);
+    div.appendChild(number);
+    list.appendChild(div);
+  });
+}
+
+function countPhrases(text) {
+  const spoken = normalize(text);
+
+  // نبدأ بالعبارات الأطول لتجنب احتساب جزء منها مرتين
+  const sorted = [...phrases].sort(
+    (a,b) => normalize(b).length - normalize(a).length
+  );
+
+  let remaining = spoken;
+  let found = {};
+
+  sorted.forEach(phrase => {
+    const target = normalize(phrase);
+    if (!target) return;
+
+    const escaped = target.replace(
+      /[.*+?^${}()|[\]\\]/g, "\\$&"
+    );
+
+    const regex = new RegExp(
+      "(^|\\s)" + escaped + "(?=\\s|$)",
+      "g"
+    );
+
+    const matches = remaining.match(regex);
+
+    if (matches) {
+      const amount = matches.length;
+      found[phrase] = amount;
+
+      remaining = remaining.replace(regex, " ");
+    }
+  });
+
+  Object.keys(found).forEach(phrase => {
+    counts[phrase] =
+      (counts[phrase] || 0) + found[phrase];
+
+    total += found[phrase];
+  });
+
+  render();
+}
+
+function startListening() {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    alert("المتصفح لا يدعم التعرف على الصوت. جرب Google Chrome.");
+    return;
+  }
+
+  if (listening) return;
+
+  recognition = new SpeechRecognition();
+
+  recognition.lang = "ar-EG";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  processed.clear();
+  listening = true;
+
+  recognition.onstart = function() {
+    document.getElementById("status").textContent =
+      "🎤 يستمع إليك الآن...";
+  };
+
+  recognition.onresult = function(event) {
+
+    let finalText = "";
+
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+
+      const result = event.results[i];
+      const transcript = result[0].transcript;
+
+      if (result.isFinal) {
+
+        const key = i + ":" + transcript;
+
+        if (!processed.has(key)) {
+          processed.add(key);
+          finalText += transcript + " ";
+        }
+      }
+    }
+
+    if (finalText.trim()) {
+      document.getElementById("heard").textContent =
+        finalText;
+
+      countPhrases(finalText);
+    }
+  };
+
+  recognition.onerror = function(event) {
+    document.getElementById("status").textContent =
+      "حدث خطأ: " + event.error;
+  };
+
+  recognition.onend = function() {
+
+    if (listening && !restarting) {
+      restarting = true;
+
+      setTimeout(() => {
+        restarting = false;
+
+        if (listening) {
+          try {
+            recognition.start();
+          } catch(e) {}
+        }
+      }, 500);
+    }
+  };
+
+  try {
+    recognition.start();
+  } catch(e) {
+    listening = false;
+    document.getElementById("status").textContent =
+      "تعذر تشغيل الميكروفون";
+  }
+}
+
+function stopListening() {
+  listening = false;
+
+  if (recognition) {
+    recognition.stop();
+  }
+
+  document.getElementById("status").textContent =
+    "تم إيقاف الاستماع";
+}
+
+function resetAll() {
+  stopListening();
+
+  total = 0;
+
+  phrases.forEach(p => counts[p] = 0);
+
+  document.getElementById("heard").textContent =
+    "تم تصفير العداد";
+
+  render();
+}
+
+function addPhrase() {
+  const input = document.getElementById("newPhrase");
+  const phrase = input.value.trim();
+
+  if (!phrase) {
+    alert("اكتب التسبيحة أولاً");
+    return;
+  }
+
+  const exists = phrases.some(
+    p => normalize(p) === normalize(phrase)
+  );
+
+  if (exists) {
+    alert("التسبيحة موجودة بالفعل");
+    return;
+  }
+
+  phrases.push(phrase);
+  counts[phrase] = 0;
+
+  input.value = "";
+  render();
+}
+
+render();
+
+</script>
+
+</body>
+</html>
